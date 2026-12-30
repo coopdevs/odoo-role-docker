@@ -1,0 +1,160 @@
+services:
+{% for i in odoo_role_odoo_instances %}
+  {{ i }}:
+    extends:
+      file: common.yml
+      service: {{ i }}
+    restart: unless-stopped
+    hostname: "{{ odoo_role_odoo_instances[i]['domain'] }}"
+    env_file:
+      - .docker/{{ i }}.env
+      - .docker/db-access-{{ i }}.env
+    environment:
+      DB_FILTER: "^{{ odoo_role_odoo_instances[i]['db_name'] }}$"
+      DOODBA_ENVIRONMENT: "${DOODBA_ENVIRONMENT-prod}"
+      INITIAL_LANG: "en_US"
+      LIST_DB: "true"
+      ODOO_BUS_PUBLIC_SAMESITE_WS: 1
+      PGHOST: {{ odoo_role_postgresql_docker_host }}
+    depends_on:
+      - db
+    networks:
+      default:
+      inverseproxy_shared:
+    labels:
+      doodba.domain.main: "{{ odoo_role_odoo_instances[i]['domain']  }}"
+      traefik.enable: "true"
+      traefik.domain: "{{ odoo_role_odoo_instances[i]['domain']  }}"
+      traefik.forbiddenCrawlers-0.frontend.headers.customResponseHeaders:
+        "X-Robots-Tag:noindex, nofollow"
+      traefik.forbiddenCrawlers-0.frontend.rule: Host(`{{ odoo_role_odoo_instances[i]['domain']  }}`);Path:/web,/web/{anything:.*},/website/info,/website/info/{anything:.*}
+      traefik.main-0.frontend.rule: Host(`{{ odoo_role_odoo_instances[i]['domain']  }}`)
+      traefik.longpolling-0.frontend.rule: Host(`{{ odoo_role_odoo_instances[i]['domain']  }}`);Path:/websocket,/websocket/{anything:.*}
+      traefik.longpolling-0.port: 8072
+      traefik.http.middlewares.{{ i }}-buffering.buffering.retryExpression:
+        IsNetworkError() && Attempts() < 5
+      traefik.http.middlewares.{{ i }}-compress.compress: "true"
+      ? traefik.http.middlewares.{{ i }}-forbid-crawlers.headers.customResponseHeaders.X-Robots-Tag
+      : "noindex, nofollow"
+      traefik.http.middlewares.{{ i }}-addSTS.headers.forceSTSHeader: "true"
+      traefik.http.middlewares.{{ i }}-forceSecure.redirectScheme.scheme: https
+      traefik.http.middlewares.{{ i }}-forceSecure.redirectScheme.permanent: "true"
+      traefik.http.middlewares.{{ i }}-override-ws-headers.headers.customRequestHeaders.X-Forwarded-Proto: "https"
+      traefik.http.services.{{ i }}-main.loadbalancer.server.port: 8069
+      traefik.http.services.{{ i }}-longpolling.loadbalancer.server.port: 8072
+      traefik.http.routers.{{ i }}-main-0.rule:
+        Host(`{{ odoo_role_odoo_instances[i]['domain'] }}`)
+      traefik.http.routers.{{ i }}-main-0.service:
+        {{ i }}-main
+      traefik.http.routers.{{ i }}-main-0.middlewares:
+        {{ i }}-addSTS, {{ i }}-buffering, {{ i }}-compress, {{ i }}-forceSecure
+      traefik.http.routers.{{ i }}-main-0.priority: 1
+      traefik.http.routers.{{ i }}-main-secure-0.rule:
+        Host(`{{ odoo_role_odoo_instances[i]['domain'] }}`)
+      traefik.http.routers.{{ i }}-main-secure-0.service:
+        {{ i }}-main
+      traefik.http.routers.{{ i }}-main-secure-0.middlewares:
+        {{ i }}-addSTS, {{ i }}-buffering, {{ i }}-compress, {{ i }}-forceSecure
+      traefik.http.routers.{{ i }}-main-secure-0.priority: 1
+      traefik.http.routers.{{ i }}-main-secure-0.tls: "true"
+      traefik.http.routers.{{ i }}-main-secure-0.tls.certResolver:
+        letsencrypt
+      traefik.http.routers.{{ i }}-longpolling-0.rule:
+        Host(`{{ odoo_role_odoo_instances[i]['domain'] }}`) && Path(`/websocket`)
+      traefik.http.routers.{{ i }}-longpolling-0.service:
+        {{ i }}-longpolling
+      traefik.http.routers.{{ i }}-longpolling-0.middlewares:
+        {{ i }}-addSTS, {{ i }}-forceSecure, {{ i }}-override-ws-headers
+      traefik.http.routers.{{ i }}-longpolling-0.priority: 20
+      traefik.http.routers.{{ i }}-longpolling-secure-0.rule:
+        Host(`{{ odoo_role_odoo_instances[i]['domain'] }}`) && Path(`/websocket`)
+      traefik.http.routers.{{ i }}-longpolling-secure-0.service:
+        {{ i }}-longpolling
+      traefik.http.routers.{{ i }}-longpolling-secure-0.middlewares:
+        {{ i }}-addSTS, {{ i }}-forceSecure, {{ i }}-override-ws-headers
+      traefik.http.routers.{{ i }}-longpolling-secure-0.priority: 20
+      traefik.http.routers.{{ i }}-longpolling-secure-0.tls: "true"
+      traefik.http.routers.{{ i }}-longpolling-secure-0.tls.certResolver:
+        letsencrypt
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-0.rule:
+        Host(`{{ odoo_role_odoo_instances[i]['domain'] }}`) && (PathPrefix(`/web/`, `/website/info/`) || Path(`/web`, `/website/info`))
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-0.service:
+        {{ i }}-main
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-0.middlewares:
+        {{ i }}-addSTS, {{ i }}-buffering, {{ i }}-compress, {{ i }}-forbid-crawlers, {{ i }}-forceSecure
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-0.priority: 10
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-secure-0.rule:
+        Host(`{{ odoo_role_odoo_instances[i]['domain'] }}`) && (PathPrefix(`/web/`, `/website/info/`) || Path(`/web`, `/website/info`))
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-secure-0.service:
+        {{ i }}-main
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-secure-0.middlewares:
+        {{ i }}-addSTS, {{ i }}-buffering, {{ i }}-compress, {{ i }}-forbid-crawlers, {{ i }}-forceSecure
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-secure-0.priority: 10
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-secure-0.tls: "true"
+      traefik.http.routers.{{ i }}-forbiddenCrawlers-secure-0.tls.certResolver:
+        letsencrypt
+      traefik.http.routers.{{ i }}-allowedCrawlers-0.rule:
+        Host(`{{ odoo_role_odoo_instances[i]['domain'] }}`) && (PathPrefix(`/web/image/website/`) || Path(`/web/image/website`))
+      traefik.http.routers.{{ i }}-allowedCrawlers-0.service:
+        {{ i }}-main
+      traefik.http.routers.{{ i }}-allowedCrawlers-0.middlewares:
+        {{ i }}-addSTS, {{ i }}-buffering, {{ i }}-compress, {{ i }}-forceSecure
+      traefik.http.routers.{{ i }}-allowedCrawlers-0.priority: 100
+      traefik.http.routers.{{ i }}-allowedCrawlers-secure-0.rule:
+        Host(`{{ odoo_role_odoo_instances[i]['domain'] }}`) && (PathPrefix(`/web/image/website/`) || Path(`/web/image/website`))
+      traefik.http.routers.{{ i }}-allowedCrawlers-secure-0.service:
+        {{ i }}-main
+      traefik.http.routers.{{ i }}-allowedCrawlers-secure-0.middlewares:
+        {{ i }}-addSTS, {{ i }}-buffering, {{ i }}-compress, {{ i }}-forceSecure
+      traefik.http.routers.{{ i }}-allowedCrawlers-secure-0.priority: 100
+      traefik.http.routers.{{ i }}-allowedCrawlers-secure-0.tls: "true"
+      traefik.http.routers.{{ i }}-allowedCrawlers-secure-0.tls.certResolver:
+        letsencrypt
+{% endfor %}
+  db:
+    extends:
+      file: common.yml
+      service: db
+    environment:
+      DB_HOST: "{{odoo_role_postgresql_docker_host}}"
+    env_file:
+      - .docker/db-creation.env
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+          - "{{odoo_role_postgresql_docker_host}}"
+    ports:
+      - "{{expose_postgresql_port}}:5432"
+
+  traefik:
+    image: traefik:v2.11 
+    container_name: traefik
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./acme.json:/etc/traefik/acme.json
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
+    extra_hosts:
+      # Permite a Traefik alcanzar al host mediante el nombre 'host.docker.internal' (clave en Linux)
+      - "docker.internal:host-gateway"
+    networks:
+      - inverseproxy_shared
+
+networks:
+  default:
+    driver_opts:
+      encrypted: 1
+
+  inverseproxy_shared:
+    external: true
+
+volumes:
+{% for i in odoo_role_odoo_instances %}
+  filestore-{{i}}:
+{% endfor %}
+  db:  

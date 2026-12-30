@@ -1,2 +1,3 @@
 ---
-# vars file for odoo
+odoo_role_compose_bin: /usr/bin/docker
+odoo_role_compose_command: "{{ odoo_role_compose_bin }} compose"

@@ -1,0 +1,26 @@
+http:
+  routers:
+    panel:
+      entryPoints:
+        - websecure
+      rule: "Host(`{{ inventory_hostname }}`) && PathPrefix(`/pexporter`)"
+      service: panel
+      middlewares:
+        - panel-stripprefix
+        - panel-auth
+      tls:
+        certResolver: letsencrypt
+  services:
+    panel:
+      loadBalancer:
+        servers:
+          - url: "http://docker.internal:9187"
+  middlewares:
+    panel-stripprefix:
+      stripPrefix:
+        prefixes:
+          - "/pexporter"
+    panel-auth:
+      basicauth:
+        users:
+          - "pexporter:{{ secrets['pexporter_basic_auth_pwd'] | string | password_hash('bcrypt') }}"

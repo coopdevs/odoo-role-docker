@@ -1,0 +1,184 @@
+- name: Create main directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create auto directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/auto"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create custom directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create Dockerfile
+  ansible.builtin.template:
+    src: Dockerfile.j2
+    dest: "{{ odoo_role_odoo_path }}/{{ instance }}/Dockerfile"
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0644"
+
+- name: Create PG secrets
+  ansible.builtin.template:
+    src: db-access.env.j2
+    dest: "{{ odoo_role_odoo_path }}/.docker/db-access-{{ instance }}.env"
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create Odoo secrets
+  ansible.builtin.template:
+    src: odoo.env.j2
+    dest: "{{ odoo_role_odoo_path }}/.docker/{{ instance }}.env"
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create addons directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/auto/addons"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create build.d directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/build.d"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create pypi-dir script on build
+  ansible.builtin.template:
+    src: 750-make-pypi-dir.j2
+    dest: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/build.d/750-make-pypi-dir"
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0777"
+
+- name: Create conf.d directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/conf.d"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create workers.conf
+  ansible.builtin.template:
+    src: workers.conf.j2
+    dest: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/conf.d/workers.conf"
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create pip.conf
+  ansible.builtin.template:
+    src: pip.conf.j2
+    dest: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/conf.d/pip.conf"
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create dependencies directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/dependencies"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create apt_build.txt
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/dependencies/apt_build.txt"
+    state: touch
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0644"
+
+- name: Create apt.txt
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/dependencies/apt.txt"
+    state: touch
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0644"
+
+- name: Create gem.txt
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/dependencies/gem.txt"
+    state: touch
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0644"
+
+- name: Create npm.txt
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/dependencies/npm.txt"
+    state: touch
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create pip.txt
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/dependencies/pip.txt"
+    state: touch
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0644"
+
+- name: Create entrypoint.d directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/entrypoint.d"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create src directory
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/src"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create addons.yaml
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/src/addons.yaml"
+    state: touch
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0644"
+
+- name: Create repos.yaml
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/src/private"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create repos.yaml
+  ansible.builtin.template:
+    src: repos.yaml.j2
+    dest: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/src/repos.yaml"
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0644"
+

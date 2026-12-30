@@ -1,439 +1,190 @@
 ---
-- import_tasks: create-user.yml
+- name: Install Docker and Compose plugin
+  ansible.builtin.include_role:
+    name: geerlingguy.docker
 
-- name: Install system packages (Ubuntu >= 26.04)
-  become: true
-  apt:
-    update_cache: true
-    pkg:
-      - build-essential
-      - python3-dev
-      - python3-setuptools
-      - libxml2-16
-      - libxml2-dev
-      - libxslt1-dev
-      - libssl-dev
-      - libldap2-dev
-      - libsasl2-dev
-      - git
-      - libmagic-dev
-    state: present
-  when: ansible_distribution == "Ubuntu" and ansible_distribution_version >= "26.04"
+- name: Create odoo system group
+  ansible.builtin.group:
+    name: "{{ odoo_role_odoo_group }}"
+    system: true
 
-- name: Install system packages (Ubuntu < 26.04)
-  become: true
-  apt:
-    update_cache: true
-    pkg:
-      - build-essential
-      - python3-dev
-      - python3-setuptools
-      - libxml2
-      - libxml2-dev
-      - libxslt1-dev
-      - libssl-dev
-      - libldap2-dev
-      - libsasl2-dev
-      - git
-      - libmagic-dev
-    state: present
-  when: ansible_distribution == "Ubuntu" and ansible_distribution_version < "26.04"
+- name: Create odoo system user
+  ansible.builtin.user:
+    name: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    system: true
+    home: "{{ odoo_role_odoo_path }}"
 
-
-- name: Install system packages (Debian)
-  become: true
-  apt:
-    update_cache: true
-    pkg:
-      - build-essential
-      - python3-dev
-      - python3-setuptools
-      - libxml2
-      - libxml2-dev
-      - libxslt1-dev
-      - libssl-dev
-      - libldap2-dev
-      - libsasl2-dev
-      - git
-      - libmagic-dev
-    state: present
-  when: ansible_distribution == "Debian" and ansible_distribution_release == "trixie"
-
-- name: Install libjpeg-dev
-  become: true
-  apt:
-    update_cache: true
-    pkg:
-      - libjpeg-dev
-    state: present
-  when: odoo_role_odoo_version < "13.0"
-
-- name: Set a pip version compatible with 12.0
-  set_fact:
-    odoo_role_pip_version: "19.3.1"
-  when: odoo_role_odoo_version == "12.0" and odoo_role_pip_version is not defined
-
-- name: Check if wkhtmltopdf is installed
-  shell: set -o pipefail && dpkg -s wkhtmltox | grep 'install ok installed'
-  args:
-    executable: /bin/bash
-  register: wkhtmltox_installed
-  failed_when: false
-  changed_when: false
-
-- import_tasks: wkhtmltopdf.yml
-  become: true
-  when: wkhtmltox_installed.rc == 1
-
-- import_tasks: pyenv.yml
-  become: true
-
-- import_tasks: environment_variables.yml
-  become: true
-  when: environment_variables is defined
-
-- name: Create Odoo directories
-  become: true
-  file:
-    path: "{{ item }}"
+- name: Create directory structure
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}"
     state: directory
     owner: "{{ odoo_role_odoo_user }}"
     group: "{{ odoo_role_odoo_group }}"
-    mode: 02775
-  loop:
-    - "{{ odoo_role_odoo_path }}"
-    - "{{ odoo_role_odoo_config_path }}"
-    - "{{ odoo_role_odoo_modules_path }}"
+    mode: "0755"
 
-- name: Create log dir
-  become: true
-  file:
-    path: "{{ odoo_role_odoo_log_path }}"
+- name: Render common.yml
+  ansible.builtin.template:
+    src: common.yml.j2
+    dest: "{{ odoo_role_odoo_path }}/common.yml"
+    owner: "{{ odoo_role_odoo_user }}"
+    mode: "0644"
+
+- name: Render prod.yml
+  ansible.builtin.template:
+    src: prod.yml.j2
+    dest: "{{ odoo_role_odoo_path }}/prod.yml"
+    owner: "{{ odoo_role_odoo_user }}"
+    mode: "0644"
+
+- name: Create secrets dir
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/.docker"
     state: directory
+    owner: "{{ odoo_role_odoo_user }}"
     group: "{{ odoo_role_odoo_group }}"
-    mode: 02775
+    mode: "0755"
 
-- name: Create log file
-  become: true
-  file:
-    path: "{{ odoo_role_odoo_log_path }}/odoo.log"
+- name: Create db-creation.env
+  ansible.builtin.template:
+    src: db-creation.yml.j2
+    dest: "{{ odoo_role_odoo_path }}/.docker/db-creation.env"
+    owner: "{{ odoo_role_odoo_user }}"
+    mode: "0644"
+
+- name: Create context
+  ansible.builtin.include_tasks:
+    file: context.yml
+  loop: "{{ odoo_role_odoo_instances.keys() }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance }}"
+
+- name: Copy pypi-addons.txt
+  copy:
+    src: "{{ inventory_dir }}/../files/{{ inventory_hostname }}/{{ instance }}/requirements.txt"
+    dest: "{{ odoo_role_odoo_path }}/{{ instance }}/custom/pypi-addons.txt"
+    owner: "{{ odoo_role_odoo_user }}"
     group: "{{ odoo_role_odoo_group }}"
+    mode: 0644
+  loop: "{{ odoo_role_odoo_instances.keys() }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance }}"
+
+- name: Render Traefik dynamic config
+  ansible.builtin.template:
+    src: traefik.yml.j2
+    dest: "{{ odoo_role_odoo_path }}/traefik.yml"
+    mode: "0644"
+#  notify: Restart traefik
+
+- name: Create traefik dir
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/traefik/dynamic"
+    state: directory
+    owner: "{{ odoo_role_odoo_user }}"
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0755"
+
+- name: Create acme.json
+  ansible.builtin.file:
+    path: "{{ odoo_role_odoo_path }}/acme.json"
     state: touch
-    mode: 02775
-
-- import_tasks: download.yml
-
-- name: Fix cbor2 version
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  replace:
-    path: "{{ odoo_role_odoo_path }}/requirements.txt"
-    regexp: "^cbor2==5\\.4\\.2 ; python_version < '3.12'$"
-    replace: "cbor2==5.4.6 ; python_version >= '3.11' and python_version < '3.12'  # (Bookworm)\ncbor2==5.4.2.post1 ; python_version < '3.11'  # (Jammy)"
-  when: odoo_role_odoo_version >= "18.0" and odoo_role_odoo_version < "19.0"
-
-- name: Fix gevent version
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  replace:
-    path: "{{ odoo_role_odoo_path }}/requirements.txt"
-    regexp: "^gevent==22\\.10\\.2; sys_platform != 'win32' and python_version > '3.10' and python_version < '3.12'$"
-    replace: "gevent==24.2.1; sys_platform != 'win32' and python_version > '3.10' and python_version < '3.12'"
-  when: ansible_distribution == "Ubuntu" and ansible_distribution_version == "26.04" and odoo_role_odoo_version >= "18.0" and odoo_role_odoo_version < "19.0"
-
-- name: Fix greenlet version
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  replace:
-    path: "{{ odoo_role_odoo_path }}/requirements.txt"
-    regexp: "^greenlet==2.0.2 ; sys_platform != 'win32' and python_version > '3.10' and python_version < '3.12'$"
-    replace: "greenlet==3.5.5 ; sys_platform != 'win32' and python_version > '3.10' and python_version < '3.12'"
-  when: ansible_distribution == "Ubuntu" and ansible_distribution_version == "26.04" and odoo_role_odoo_version >= "18.0" and odoo_role_odoo_version < "19.0"
-
-- name: Add Python Magic to requirements
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  lineinfile:
-    path: "{{ odoo_role_odoo_path }}/requirements.txt"
-    line: python-magic
-
-- name: Install Odoo python requirements
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  pip:
-    requirements: "{{ odoo_role_odoo_path }}/requirements.txt"
-    virtualenv: "{{ odoo_role_odoo_venv_path }}"
-
-- name: Install setuptools, wheel
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  pip:
-    name:
-      - setuptools
-      - wheel
-    state: latest
-    virtualenv: "{{ odoo_role_odoo_venv_path }}"
-  when: odoo_role_odoo_version >= "18.0"
-
-- name: Install nodejs packages
-  become: true
-  apt:
-    pkg:
-      - nodejs
-      - npm
-    state: present
-  when: odoo_role_odoo_version < "12.0"
-
-- name: Install Less CSS via nodejs
-  become: true
-  npm:
-    name: less
-    version: 2.7.2
-    global: true
-  when: odoo_role_odoo_version < "12.0"
-
-# This link is needed in Ubuntu 16.04 and in Ubuntu 18.04 raise an error.
-- name: Create node symlink
-  become: true
-  file:
-    src: /usr/bin/nodejs
-    dest: /usr/bin/node
-    state: link
-  when: odoo_role_odoo_version < "12.0" and ansible_distribution == "Ubuntu" and not ansible_distribution_version >= "18.04"
-
-- name: Install Odoo
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  shell: "cd {{ odoo_role_odoo_path }} && {{ odoo_role_odoo_python_path }} setup.py install"
-  when: odoo_role_desired_tar_download.changed or odoo_role_desired_git_download.changed
-
-- name: Populate community db modules
-  set_fact:
-    community_db_modules: "{{ community_db_modules | default({}) | combine ({ item : odoo_role_odoo_community_modules_dict[item] | default([]) }) }}"
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  tags: ['only-modules']
-
-- name: Populate community shared modules
-  set_fact:
-    community_shared_modules: "{{ odoo_role_odoo_community_modules_dict['shared'] | default(odoo_role_odoo_community_modules.split(',')) }}"
-  tags: ['only-modules']
-
-- name: Join db + shared community modules
-  set_fact:
-    community_modules: "{{ community_modules | default({}) | combine ({ item : community_shared_modules + community_db_modules[item] }) }}"
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  tags: ['only-modules']
-
-- name: Populate core db modules
-  set_fact:
-    core_db_modules: "{{ core_db_modules | default({}) | combine ({ item : odoo_role_odoo_core_modules_dict[item] | default([]) }) }}"
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  tags: ['only-modules']
-
-- name: Populate core shared modules
-  set_fact:
-    core_shared_modules: "{{ odoo_role_odoo_core_modules_dict['shared'] | default(odoo_role_odoo_core_modules.split(',')) }}"
-  tags: ['only-modules']
-
-- name: Join db + shared core modules
-  set_fact:
-    core_modules: "{{ core_modules | default({}) | combine ({ item : core_shared_modules + core_db_modules[item] }) }}"
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  tags: ['only-modules']
-
-- name: Join core + community modules
-  set_fact:
-    modules: "{{ modules | default([]) + item.value }}"
-  with_dict:
-    - "{{ core_modules }}"
-    - "{{ community_modules }}"
-  no_log: true
-  tags: ['only-modules']
-
-- name: Create unique list of modules
-  set_fact:
-    all_modules: "{{ modules | unique | sort }}"
-  when: modules is defined
-  tags: ['only-modules']
-
-- name: Check server wide configuration
-  import_tasks: server-wide-conf.yml
-  tags: ['server-wide', 'only-modules']
-
-- name: Add Odoo config
-  become: true
-  template:
-    src: odoo.conf.j2
-    dest: "{{ odoo_role_odoo_config_path }}/odoo.conf"
-    mode: 0774
     owner: "{{ odoo_role_odoo_user }}"
-    group: "{{  odoo_role_odoo_group }}"
-  notify: restart odoo
-  tags: ['only-modules']
+    group: "{{ odoo_role_odoo_group }}"
+    mode: "0600"
 
-- name: Check if Odoo database has been initialized ("0" false, "1" true)
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  shell: >
-    psql {{ item }} -tAc
-    "SELECT COUNT(*)
-    FROM information_schema.tables
-    WHERE table_name='ir_module_module';"
-  register: db_initialized
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  changed_when: false
-  tags: ['only-modules']
+- name: Create pexporter template
+  ansible.builtin.template:
+    src: traefik-panel.yml.j2
+    dest: "{{ odoo_role_odoo_path }}/traefik/dynamic/panel.yml"
+    mode: "0644"
 
-- name: "Init Odoo database(s): {{ odoo_role_odoo_dbs }}"
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  command: >
-    {{ odoo_role_odoo_python_path }} {{ odoo_role_odoo_bin_path }}
-    -c {{ odoo_role_odoo_config_path }}/odoo.conf
-    -d {{ item }}
-    --init base
-    --stop-after-init
-    {% if not odoo_role_demo_data %}
-    --without-demo=all
-    {% endif %}
-    --logfile=/dev/stdout
-    --log-level=warn
-    --no-http
-  when: db_initialized.results[index].stdout == "0"
-  notify: restart odoo
-  with_items: "{{ odoo_role_odoo_dbs }}"
+
+
+- name: Ensure docker networks exist
+  community.docker.docker_network:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - "{{ odoo_role_traefik_network }}"
+
+- name: Deploy db
+  ansible.builtin.command:
+    cmd: "{{ odoo_role_compose_command }} -f prod.yml up db -d --remove-orphans"
+    chdir: "{{ odoo_role_odoo_path }}"
+  changed_when: true
+
+- name: Install psycopg2 dependency
+  ansible.builtin.package:
+    name: python3-psycopg2
+    state: present
+
+- name: Create postgresql roles
+  community.postgresql.postgresql_user:
+    name: "{{ odoo_role_odoo_instances[instance]['db_user'] }}"
+    password: "{{ secrets[instance]['db_password'] }}"
+    login_host: localhost
+    login_port: 5432
+    login_user: postgres
+    login_password: "{{ secrets['postgres_password'] }}"
+  loop: "{{ odoo_role_odoo_instances.keys() }}"
   loop_control:
-    index_var: index
-  tags: ['only-modules']
+    loop_var: instance
+    label: "{{ instance }}"
 
-- import_tasks: community-modules.yml
-
-- name: Force update odoo modules
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  environment: "{{ environment_variables | default({}) }}"
-  command: >
-    {{ odoo_role_odoo_python_path }} {{ odoo_role_odoo_bin_path }}
-    -c {{ odoo_role_odoo_config_path }}/odoo.conf
-    -d {{ item }}
-    --update {{ odoo_role_modules_force_update | join(',') }}
-    --stop-after-init
-    --logfile=/dev/stdout
-    --log-level=warn
-    --no-http
-  when: odoo_role_modules_force_update is defined
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  notify:
-    - restart odoo
-    - remove sessions
-  tags: ['only-modules']
-
-- name: Update in Odoo pip upgraded community modules
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  environment: "{{ environment_variables | default({}) }}"
-  command: >
-    {{ odoo_role_odoo_python_path }} {{ odoo_role_odoo_bin_path }}
-    -c {{ odoo_role_odoo_config_path }}/odoo.conf
-    -d {{ item }}
-    --update {{ reg_pip_upgraded.stdout_lines | join(',') }}
-    --stop-after-init
-    --logfile=/dev/stdout
-    --log-level=warn
-    --no-http
-  when: reg_pip_upgraded.stdout
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  notify:
-    - restart odoo
-    - remove sessions
-  tags: ['only-modules']
-
-- name: Build the list of new modules to install
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  shell: >
-    psql {{ item }} -tAc
-    "SELECT name
-    FROM (VALUES ('{{ (core_modules[item] + community_modules[item]) | join(separator) }}'))
-    AS t (name)
-    EXCEPT
-    SELECT name
-    FROM ir_module_module
-    WHERE state = 'installed';"
-  register: modules_to_install
-  vars:
-    - separator: "'), ('"
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  changed_when: false
-  tags: ['only-modules']
-
-- name: Install only new Odoo modules
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  environment: "{{ environment_variables | default({}) }}"
-  command: >
-    {{ odoo_role_odoo_python_path }} {{ odoo_role_odoo_bin_path }}
-    -c {{ odoo_role_odoo_config_path }}/odoo.conf
-    -d {{ item }}
-    --init {{ modules_to_install.results[index].stdout_lines | join(',') }}
-    --stop-after-init
-    {% if not odoo_role_demo_data %}
-    --without-demo=all
-    {% endif %}
-    --logfile=/dev/stdout
-    --log-level=warn
-    --no-http
-  when: modules_to_install.results[index].stdout
-  with_items: "{{ odoo_role_odoo_dbs }}"
+- name: Create dbs
+  community.postgresql.postgresql_db:
+    name: "{{ odoo_role_odoo_instances[instance]['db_name'] }}"
+    owner: "{{ odoo_role_odoo_instances[instance]['db_user'] }}"
+    login_host: localhost
+    login_port: 5432
+    login_user: postgres
+    login_password: "{{ secrets['postgres_password'] }}"
+  loop: "{{ odoo_role_odoo_instances.keys() }}"
   loop_control:
-    index_var: index
-  notify:
-    - restart odoo
-    - remove sessions
-  tags: ['only-modules']
+    loop_var: instance
+    label: "{{ instance }}"
 
-- name: Set ribbon name for test dbs
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  command: >
-    psql
-    -d {{ item }}
-    -c "UPDATE ir_config_parameter set value = 'TEST<br/>({db_name})' where key = 'ribbon.name'"
-  when:
-    - item in odoo_role_test_dbs and "web_environment_ribbon" in community_modules[item]
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  notify: restart odoo
-  tags: ['only-modules']
+- name: Build odoo containers
+  ansible.builtin.command:
+    cmd: "{{ odoo_role_compose_command }} -f prod.yml build --no-cache"
+    chdir: "{{ odoo_role_odoo_path }}"
+  changed_when: true
 
-- name: Disable ribbon name for prod dbs
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  command: >
-    psql
-    -d {{ item }}
-    -c "UPDATE ir_config_parameter set value = 'False' where key = 'ribbon.name'"
-  when:
-    - item not in odoo_role_test_dbs and "web_environment_ribbon" in community_modules[item]
-  with_items: "{{ odoo_role_odoo_dbs }}"
-  notify: restart odoo
-  tags: ['only-modules']
+- name: Deploy stack
+  ansible.builtin.command:
+    cmd: "{{ odoo_role_compose_command }} -f prod.yml up -d --remove-orphans"
+    chdir: "{{ odoo_role_odoo_path }}"
+  changed_when: true
 
-- name: Install development environment pip packages
-  become: true
-  become_user: "{{ odoo_role_odoo_user }}"
-  pip:
-    name:
-      - pytest
-      - pytest-odoo
-      - coverage
-      - watchdog
-    virtualenv: "{{ odoo_role_odoo_venv_path }}"
-  when: odoo_role_dev_mode | bool
+- name: Pip install modules
+  community.docker.docker_compose_v2_exec:
+    project_src: "{{ odoo_role_odoo_path }}"
+    files: [prod.yml]
+    service: "{{ instance }}"
+    command: "pip install --no-cache-dir -r /opt/odoo/custom/pypi-addons.txt"
+  loop: "{{ odoo_role_odoo_instances.keys() }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance }}"
 
-- import_tasks: add-service.yml
-  when: not odoo_role_dev_mode | bool
+- name: Init modules
+  community.docker.docker_compose_v2_exec:
+    project_src: "{{ odoo_role_odoo_path }}"
+    files: [prod.yml]
+    service: "{{ instance }}"
+    command: "odoo --init {{( odoo_role_odoo_core_modules_dict['shared'] + odoo_role_odoo_community_modules_dict['shared']) | join(',') }} --stop-after-init --no-http --workers=0"
+  loop: "{{ odoo_role_odoo_instances.keys() }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance }}"
 
-- import_tasks: dev-helpers.yml
-  when: odoo_role_dev_helpers | bool
+- name: Restart Odoo instances
+  ansible.builtin.command:
+    cmd: "{{ odoo_role_compose_command }} -f prod.yml restart"
+    chdir: "{{ odoo_role_odoo_path }}"
+  changed_when: true
 
-- import_tasks: logrotate.yml
+

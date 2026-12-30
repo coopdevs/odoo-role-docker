@@ -1,18 +1,19 @@
 galaxy_info:
-  author: ygneo
-  description: Odoo 10+ provisioning role
+  author: cesarlr
+  description: Odoo 18+ provisioning role
   company: coopdevs
 
   license: GPLv3
 
-  min_ansible_version: 1.2
+  min_ansible_version: 2.7.14
 
   platforms:
     - name: Ubuntu
       versions:
-        - xenial
-        - bionic
-        - focal
+        - resolute
+    - name: Debian
+      versions:
+        - trixie
 
   galaxy_tags:
     - odoo
@@ -25,4 +26,5 @@ galaxy_info:
     - erp
     - python
 
-dependencies: []
+dependencies:
+    - geerlingguy.docker
